@@ -16,25 +16,67 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
-      - name: Setup Java 17
-        uses: actions/setup-java@v4
+      - name: Setup Java 21
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install dependencies & sync Capacitor
+      - name: Susun File & Sync Capacitor
         run: |
+          mkdir -p www
+
+          if [ -f "index.html" ]; then
+            cp index.html www/index.html
+          elif [ ! -f "www/index.html" ]; then
+            echo "<h1>HT Interkom</h1><p>File index.html belum diupload.</p>" > www/index.html
+          fi
+
+          if [ ! -f "package.json" ]; then
+            cat << 'EOF' > package.json
+          {
+            "name": "ht-intercom-grup",
+            "version": "1.0.0",
+            "description": "HT Interkom Grup Android wrapper",
+            "main": "index.html",
+            "dependencies": {
+              "@capacitor/core": "^6.0.0",
+              "@capacitor/android": "^6.0.0"
+            }
+          }
+          EOF
+          fi
+
+          if [ ! -f "capacitor.config.json" ]; then
+            cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.htinterkom.grup",
+            "appName": "HT Interkom",
+            "webDir": "www",
+            "server": {
+              "androidScheme": "https"
+            },
+            "android": {
+              "allowMixedContent": true
+            }
+          }
+          EOF
+          fi
+
           npm install
           npx cap add android || true
           mkdir -p android/app/src/main/java/com/htinterkom/grup
-          cp android_custom/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
-          cp android_custom/MainActivity.java android/app/src/main/java/com/htinterkom/grup/MainActivity.java
-          cp android_custom/IntercomForegroundService.java android/app/src/main/java/com/htinterkom/grup/IntercomForegroundService.java
+          if [ -f "AndroidManifest.xml" ]; then cp AndroidManifest.xml android/app/src/main/AndroidManifest.xml; fi
+          if [ -f "android_custom/AndroidManifest.xml" ]; then cp android_custom/AndroidManifest.xml android/app/src/main/AndroidManifest.xml; fi
+          if [ -f "MainActivity.java" ]; then cp MainActivity.java android/app/src/main/java/com/htinterkom/grup/MainActivity.java; fi
+          if [ -f "android_custom/MainActivity.java" ]; then cp android_custom/MainActivity.java android/app/src/main/java/com/htinterkom/grup/MainActivity.java; fi
+          if [ -f "IntercomForegroundService.java" ]; then cp IntercomForegroundService.java android/app/src/main/java/com/htinterkom/grup/IntercomForegroundService.java; fi
+          if [ -f "android_custom/IntercomForegroundService.java" ]; then cp android_custom/IntercomForegroundService.java android/app/src/main/java/com/htinterkom/grup/IntercomForegroundService.java; fi
           npx cap copy android
 
       - name: Build Debug APK
@@ -48,4 +90,3 @@ jobs:
         with:
           name: HT-Interkom-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
-          
