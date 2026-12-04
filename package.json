@@ -1,0 +1,14 @@
+{
+  "name": "ht-intercom-grup",
+  "version": "1.0.0",
+  "description": "HT Interkom Grup Android wrapper with Foreground Service support",
+  "main": "index.html",
+  "scripts": {
+    "cap:sync": "npx cap sync android",
+    "cap:open": "npx cap open android"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.0.0",
+    "@capacitor/android": "^6.0.0"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "appId": "com.htinterkom.grup",
+  "appName": "HT Interkom",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}
