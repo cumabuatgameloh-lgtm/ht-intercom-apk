@@ -37,13 +37,10 @@ jobs:
           set -e
           mkdir -p www
           if [ -f "index.html" ]; then cp index.html www/index.html; fi
-          if [ ! -f "package.json" ]; then
-            echo '{"name":"ht-intercom-grup","version":"1.0.0","dependencies":{"@capacitor/core":"^6.0.0","@capacitor/android":"^6.0.0"},"devDependencies":{"@capacitor/cli":"^6.0.0"}}' > package.json
-          fi
           if [ ! -f "capacitor.config.json" ]; then
             echo '{"appId":"com.htinterkom.grup","appName":"HT Interkom","webDir":"www","server":{"androidScheme":"https"},"android":{"allowMixedContent":true}}' > capacitor.config.json
           fi
-          npm install --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund @capacitor/core@^6.0.0 @capacitor/android@^6.0.0 @capacitor/cli@^6.0.0
           ./node_modules/.bin/cap add android || true
           mkdir -p android/app/src/main/java/com/htinterkom/grup
           if [ -f "AndroidManifest.xml" ]; then cp AndroidManifest.xml android/app/src/main/AndroidManifest.xml; fi
