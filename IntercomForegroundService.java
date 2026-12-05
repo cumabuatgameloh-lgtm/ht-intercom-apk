@@ -80,8 +80,10 @@ public class IntercomForegroundService extends Service {
         }
 
         if (ACTION_SHOW_FLOATING.equals(action)) {
+            currentState = "idle";
             showFloatingButton();
         } else if (ACTION_HIDE_FLOATING.equals(action)) {
+            currentState = "idle";
             removeFloatingButton();
         } else if (ACTION_UPDATE_STATE.equals(action) && intent != null) {
             String state = intent.getStringExtra("state");
@@ -129,18 +131,26 @@ public class IntercomForegroundService extends Service {
         floatingButton.setOnTouchListener(new View.OnTouchListener() {
             private int initialX, initialY;
             private float initialTouchX, initialTouchY;
-            private boolean isDragging = false;
             private boolean isTalkingPressed = false;
+
+            private void releaseTalk() {
+                if (isTalkingPressed) {
+                    isTalkingPressed = false;
+                    sendPttAction(ACTION_PTT_UP);
+                    currentState = "idle";
+                    updateButtonAppearance();
+                }
+            }
 
             @Override
             public boolean onTouch(View v, MotionEvent event) {
-                switch (event.getAction()) {
+                int masked = event.getActionMasked();
+                switch (masked) {
                     case MotionEvent.ACTION_DOWN:
                         initialX = floatParams.x;
                         initialY = floatParams.y;
                         initialTouchX = event.getRawX();
                         initialTouchY = event.getRawY();
-                        isDragging = false;
                         isTalkingPressed = true;
                         currentState = "talking";
                         updateButtonAppearance();
@@ -150,8 +160,7 @@ public class IntercomForegroundService extends Service {
                     case MotionEvent.ACTION_MOVE:
                         int dx = (int) (event.getRawX() - initialTouchX);
                         int dy = (int) (event.getRawY() - initialTouchY);
-                        if (Math.abs(dx) > 18 || Math.abs(dy) > 18) {
-                            isDragging = true;
+                        if (Math.abs(dx) > 22 || Math.abs(dy) > 22) {
                             floatParams.x = initialX + dx;
                             floatParams.y = initialY + dy;
                             if (isFloatingVisible && windowManager != null) {
@@ -162,13 +171,8 @@ public class IntercomForegroundService extends Service {
 
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
-                        if (isTalkingPressed) {
-                            isTalkingPressed = false;
-                            currentState = "idle";
-                            updateButtonAppearance();
-                            sendPttAction(ACTION_PTT_UP);
-                        }
-                        isDragging = false;
+                    case MotionEvent.ACTION_POINTER_UP:
+                        releaseTalk();
                         return true;
                 }
                 return false;
@@ -178,6 +182,7 @@ public class IntercomForegroundService extends Service {
         try {
             windowManager.addView(floatingButton, floatParams);
             isFloatingVisible = true;
+            updateButtonAppearance();
         } catch (Exception ignored) {}
     }
 
@@ -198,13 +203,13 @@ public class IntercomForegroundService extends Service {
         bg.setStroke((int) (3 * getResources().getDisplayMetrics().density), Color.WHITE);
 
         if ("talking".equals(currentState)) {
-            bg.setColor(Color.parseColor("#DC2626")); // Merah saat bicara
+            bg.setColor(Color.parseColor("#DC2626"));
             floatingButton.setText("TX");
         } else if ("receiving".equals(currentState)) {
-            bg.setColor(Color.parseColor("#D97706")); // Oranye saat menerima suara
+            bg.setColor(Color.parseColor("#D97706"));
             floatingButton.setText("RX");
         } else {
-            bg.setColor(Color.parseColor("#2563EB")); // Biru saat standby
+            bg.setColor(Color.parseColor("#2563EB"));
             floatingButton.setText("PTT");
         }
         floatingButton.setBackground(bg);
