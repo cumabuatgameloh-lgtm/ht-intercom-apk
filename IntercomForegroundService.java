@@ -12,9 +12,7 @@ import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
-import android.os.Handler;
 import android.os.IBinder;
-import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.view.Gravity;
@@ -39,14 +37,11 @@ public class IntercomForegroundService extends Service {
     private PowerManager.WakeLock wakeLock;
     private WindowManager windowManager;
     private TextView floatingButton;
-    private TextView removeZoneView;
     private WindowManager.LayoutParams floatParams;
-    private WindowManager.LayoutParams removeZoneParams;
     private boolean isFloatingVisible = false;
-    private boolean isRemoveZoneVisible = false;
+    private boolean isLocalTalkingToggle = false;
     private String currentState = "idle";
     private String currentChannel = "Standby";
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     @Override
     public void onCreate() {
@@ -64,9 +59,8 @@ public class IntercomForegroundService extends Service {
         String action = intent != null ? intent.getAction() : ACTION_START;
 
         if (ACTION_STOP.equals(action)) {
-            mainHandler.removeCallbacksAndMessages(null);
+            isLocalTalkingToggle = false;
             removeFloatingButton();
-            hideRemoveZone();
             if (wakeLock != null && wakeLock.isHeld()) {
                 wakeLock.release();
             }
@@ -88,16 +82,15 @@ public class IntercomForegroundService extends Service {
         }
 
         if (ACTION_SHOW_FLOATING.equals(action)) {
-            currentState = "idle";
             showFloatingButton();
         } else if (ACTION_HIDE_FLOATING.equals(action)) {
-            currentState = "idle";
+            isLocalTalkingToggle = false;
             removeFloatingButton();
-            hideRemoveZone();
         } else if (ACTION_UPDATE_STATE.equals(action) && intent != null) {
             String state = intent.getStringExtra("state");
             if (state != null) {
                 currentState = state;
+                isLocalTalkingToggle = "talking".equals(state);
                 updateButtonAppearance();
             }
         }
@@ -109,79 +102,6 @@ public class IntercomForegroundService extends Service {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 : WindowManager.LayoutParams.TYPE_PHONE;
-    }
-
-    private void showRemoveZone() {
-        if (isRemoveZoneVisible || windowManager == null) return;
-
-        int sizePx = (int) (74 * getResources().getDisplayMetrics().density);
-        int bottomMarginPx = (int) (48 * getResources().getDisplayMetrics().density);
-
-        removeZoneView = new TextView(this);
-        removeZoneView.setText("✕");
-        removeZoneView.setTextColor(Color.WHITE);
-        removeZoneView.setTextSize(26f);
-        removeZoneView.setTypeface(Typeface.DEFAULT_BOLD);
-        removeZoneView.setGravity(Gravity.CENTER);
-        removeZoneView.setElevation(10f);
-        setRemoveZoneHighlight(false);
-
-        removeZoneParams = new WindowManager.LayoutParams(
-                sizePx,
-                sizePx,
-                getOverlayLayoutFlag(),
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT
-        );
-        removeZoneParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        removeZoneParams.y = bottomMarginPx;
-
-        try {
-            windowManager.addView(removeZoneView, removeZoneParams);
-            isRemoveZoneVisible = true;
-        } catch (Exception ignored) {}
-    }
-
-    private void setRemoveZoneHighlight(boolean highlighted) {
-        if (removeZoneView == null) return;
-        GradientDrawable bg = new GradientDrawable();
-        bg.setShape(GradientDrawable.OVAL);
-        bg.setStroke((int) (3 * getResources().getDisplayMetrics().density), Color.WHITE);
-        bg.setColor(highlighted ? Color.parseColor("#EF4444") : Color.parseColor("#991B1B"));
-        removeZoneView.setBackground(bg);
-        removeZoneView.setScaleX(highlighted ? 1.18f : 1.0f);
-        removeZoneView.setScaleY(highlighted ? 1.18f : 1.0f);
-    }
-
-    private void hideRemoveZone() {
-        if (isRemoveZoneVisible && windowManager != null && removeZoneView != null) {
-            try {
-                windowManager.removeView(removeZoneView);
-            } catch (Exception ignored) {}
-        }
-        isRemoveZoneVisible = false;
-        removeZoneView = null;
-    }
-
-    private boolean isBubbleInRemoveZone() {
-        if (!isFloatingVisible || floatingButton == null || floatParams == null) return false;
-        int screenW = getResources().getDisplayMetrics().widthPixels;
-        int screenH = getResources().getDisplayMetrics().heightPixels;
-
-        int bubbleSize = floatParams.width;
-        float bubbleCenterX = floatParams.x + bubbleSize / 2f;
-        float bubbleCenterY = floatParams.y + bubbleSize / 2f;
-
-        int zoneSize = (int) (74 * getResources().getDisplayMetrics().density);
-        int bottomMargin = (int) (48 * getResources().getDisplayMetrics().density);
-        float zoneCenterX = screenW / 2f;
-        float zoneCenterY = screenH - bottomMargin - zoneSize / 2f;
-
-        float dx = bubbleCenterX - zoneCenterX;
-        float dy = bubbleCenterY - zoneCenterY;
-        float radiusThreshold = (int) (96 * getResources().getDisplayMetrics().density);
-
-        return Math.hypot(dx, dy) <= radiusThreshold;
     }
 
     private void showFloatingButton() {
@@ -215,27 +135,7 @@ public class IntercomForegroundService extends Service {
         floatingButton.setOnTouchListener(new View.OnTouchListener() {
             private int initialX, initialY;
             private float initialTouchX, initialTouchY;
-            private boolean isTalkingPressed = false;
-            private boolean isLongPressRemoveMode = false;
-
-            private final Runnable longPressRunnable = new Runnable() {
-                @Override
-                public void run() {
-                    if (isTalkingPressed) {
-                        isLongPressRemoveMode = true;
-                        if (isTalkingPressed) {
-                            sendPttAction(ACTION_PTT_UP);
-                            currentState = "idle";
-                            updateButtonAppearance();
-                        }
-                        showRemoveZone();
-                    }
-                }
-            };
-
-            private void cancelLongPressTimer() {
-                mainHandler.removeCallbacks(longPressRunnable);
-            }
+            private boolean moved = false;
 
             @Override
             public boolean onTouch(View v, MotionEvent event) {
@@ -246,61 +146,30 @@ public class IntercomForegroundService extends Service {
                         initialY = floatParams.y;
                         initialTouchX = event.getRawX();
                         initialTouchY = event.getRawY();
-                        isTalkingPressed = true;
-                        isLongPressRemoveMode = false;
-
-                        currentState = "talking";
-                        updateButtonAppearance();
-                        sendPttAction(ACTION_PTT_DOWN);
-
-                        mainHandler.removeCallbacks(longPressRunnable);
-                        mainHandler.postDelayed(longPressRunnable, 450);
+                        moved = false;
                         return true;
 
                     case MotionEvent.ACTION_MOVE:
                         int dx = (int) (event.getRawX() - initialTouchX);
                         int dy = (int) (event.getRawY() - initialTouchY);
-                        if (!isLongPressRemoveMode && (Math.abs(dx) > 16 || Math.abs(dy) > 16)) {
-                            cancelLongPressTimer();
-                        }
-
-                        if (isLongPressRemoveMode || Math.abs(dx) > 18 || Math.abs(dy) > 18) {
+                        if (Math.abs(dx) > 14 || Math.abs(dy) > 14) {
+                            moved = true;
                             floatParams.x = initialX + dx;
                             floatParams.y = initialY + dy;
                             if (isFloatingVisible && windowManager != null) {
                                 windowManager.updateViewLayout(floatingButton, floatParams);
                             }
-                            if (isLongPressRemoveMode) {
-                                setRemoveZoneHighlight(isBubbleInRemoveZone());
-                            }
                         }
                         return true;
 
                     case MotionEvent.ACTION_UP:
-                    case MotionEvent.ACTION_CANCEL:
                     case MotionEvent.ACTION_POINTER_UP:
-                        cancelLongPressTimer();
-                        if (isLongPressRemoveMode) {
-                            boolean shouldRemove = isBubbleInRemoveZone();
-                            isLongPressRemoveMode = false;
-                            isTalkingPressed = false;
-                            hideRemoveZone();
-                            if (shouldRemove) {
-                                currentState = "idle";
-                                removeFloatingButton();
-                            } else {
-                                currentState = "idle";
-                                updateButtonAppearance();
-                            }
-                            return true;
+                        if (!moved) {
+                            toggleTalkFromBubble();
                         }
+                        return true;
 
-                        if (isTalkingPressed) {
-                            isTalkingPressed = false;
-                            sendPttAction(ACTION_PTT_UP);
-                            currentState = "idle";
-                            updateButtonAppearance();
-                        }
+                    case MotionEvent.ACTION_CANCEL:
                         return true;
                 }
                 return false;
@@ -312,6 +181,20 @@ public class IntercomForegroundService extends Service {
             isFloatingVisible = true;
             updateButtonAppearance();
         } catch (Exception ignored) {}
+    }
+
+    private void toggleTalkFromBubble() {
+        if (!isLocalTalkingToggle) {
+            isLocalTalkingToggle = true;
+            currentState = "talking";
+            updateButtonAppearance();
+            sendPttAction(ACTION_PTT_DOWN);
+        } else {
+            isLocalTalkingToggle = false;
+            currentState = "idle";
+            updateButtonAppearance();
+            sendPttAction(ACTION_PTT_UP);
+        }
     }
 
     private void removeFloatingButton() {
@@ -341,7 +224,7 @@ public class IntercomForegroundService extends Service {
         } else {
             bg.setColor(Color.parseColor("#2563EB"));
             floatingButton.setText("PTT");
-            floatingButton.setAlpha(0.42f); // Transparan/redup saat tidak digunakan
+            floatingButton.setAlpha(0.42f);
         }
         floatingButton.setBackground(bg);
     }
@@ -395,9 +278,8 @@ public class IntercomForegroundService extends Service {
 
     @Override
     public void onDestroy() {
-        mainHandler.removeCallbacksAndMessages(null);
+        isLocalTalkingToggle = false;
         removeFloatingButton();
-        hideRemoveZone();
         if (wakeLock != null && wakeLock.isHeld()) {
             wakeLock.release();
         }
