@@ -324,7 +324,7 @@
       align-items: center;
       justify-content: center;
       gap: 6px;
-      touch-action: none;
+      touch-action: manipulation;
     }
 
     .ptt-btn.talking {
@@ -426,9 +426,9 @@
       <div id="peersList" class="peers-list"></div>
 
       <button id="pttBtn" class="ptt-btn" type="button" disabled>
-        <span id="pttLine1">TAHAN</span>
+        <span id="pttLine1">KLIK</span>
         <span id="pttLine2">UNTUK BICARA</span>
-        <span id="pttSub" class="ptt-sub">Kirim ke semua perangkat</span>
+        <span id="pttSub" class="ptt-sub">Klik lagi untuk berhenti</span>
       </button>
 
       <button id="bellBtn" class="btn-bell" type="button" disabled>
@@ -440,7 +440,7 @@
       </button>
 
       <div class="hint">
-        Saat aplikasi di-<em>minimize</em>, tombol <strong>PTT</strong> melayang muncul di layar untuk bicara langsung.
+        Saat aplikasi di-<em>minimize</em>, tombol <strong>PTT</strong> melayang muncul di layar: klik sekali untuk bicara, klik lagi untuk berhenti.
       </div>
     </div>
 
@@ -554,7 +554,7 @@
     let isAcquiringFloor = false;
     let activeSpeaker = null;
     let lastBellSeen = Date.now();
-    let pttPointerId = null;
+    let isReconnectingPeers = false;
 
     const peers = new Map();
     const knownPeerNames = new Map();
@@ -622,9 +622,9 @@
       if (!currentRoomKey) {
         pttBtn.disabled = true;
         pttBtn.classList.remove("talking", "busy");
-        pttLine1.textContent = "TAHAN";
+        pttLine1.textContent = "KLIK";
         pttLine2.textContent = "UNTUK BICARA";
-        pttSub.textContent = "Kirim ke semua perangkat";
+        pttSub.textContent = "Klik lagi untuk berhenti";
         speakerBanner.textContent = "Belum Masuk Channel";
         speakerBanner.className = "speaker-banner";
         setFloatingState("idle");
@@ -649,9 +649,9 @@
         pttBtn.disabled = false;
         pttBtn.classList.add("talking");
         pttBtn.classList.remove("busy");
-        pttLine1.textContent = "SEDANG";
-        pttLine2.textContent = "BICARA...";
-        pttSub.textContent = "Lepas untuk langsung putus";
+        pttLine1.textContent = "KLIK LAGI";
+        pttLine2.textContent = "UNTUK STOP";
+        pttSub.textContent = "Sedang mengudara...";
         speakerBanner.textContent = `Kamu (${myDisplayName}) sedang mengudara...`;
         speakerBanner.className = "speaker-banner self";
         setFloatingState("talking");
@@ -673,9 +673,9 @@
 
       pttBtn.disabled = false;
       pttBtn.classList.remove("talking", "busy");
-      pttLine1.textContent = "TAHAN";
+      pttLine1.textContent = "KLIK";
       pttLine2.textContent = "UNTUK BICARA";
-      pttSub.textContent = "Kirim ke semua perangkat";
+      pttSub.textContent = "Klik lagi untuk berhenti";
       speakerBanner.textContent = "Channel Kosong / Siap Dipakai";
       speakerBanner.className = "speaker-banner";
       setFloatingState("idle");
@@ -923,7 +923,9 @@
         ignoreOffer: false,
         pendingCandidates: [],
         hasRemoteDescription: false,
-        hasLocalTrack: false
+        hasLocalTrack: false,
+        createdAt: Date.now(),
+        disconnectedSince: null
       };
       peers.set(peerId, session);
 
@@ -956,8 +958,15 @@
 
       pc.onconnectionstatechange = () => {
         renderPeersList();
-        if (pc.connectionState === "failed") {
-          addLog(`Koneksi audio ke ${getPeerLabel(peerId)} terputus, mencoba ulang...`);
+        const state = pc.connectionState;
+        if (state === "connected") {
+          session.disconnectedSince = null;
+        } else if (state === "disconnected") {
+          if (!session.disconnectedSince) {
+            session.disconnectedSince = Date.now();
+          }
+        } else if (state === "failed") {
+          addLog(`Koneksi audio ke ${getPeerLabel(peerId)} terputus, menyambungkan ulang...`);
           restartPeerConnection(peerId);
         }
       };
@@ -1090,19 +1099,39 @@
     async function restartPeerConnection(peerId) {
       cleanupPeer(peerId);
       if (currentRoomKey) {
-        await remove(ref(db, `rooms/${currentRoomKey}/signals/${myId}/${peerId}`));
-        await remove(ref(db, `rooms/${currentRoomKey}/signals/${peerId}/${myId}`));
+        try {
+          await remove(ref(db, `rooms/${currentRoomKey}/signals/${myId}/${peerId}`));
+          await remove(ref(db, `rooms/${currentRoomKey}/signals/${peerId}/${myId}`));
+        } catch (e) {}
         const shouldInitiate = myId.localeCompare(peerId) < 0;
         createPeerSession(peerId, shouldInitiate);
       }
     }
 
     async function reconnectAllPeers() {
-      if (!currentRoomKey) return;
-      addLog("Menyambungkan ulang semua jalur audio...");
-      const ids = Array.from(peers.keys());
-      for (const id of ids) {
-        await restartPeerConnection(id);
+      if (!currentRoomKey || isReconnectingPeers) return;
+      isReconnectingPeers = true;
+      try {
+        if (audioCtx && audioCtx.state === "suspended") {
+          await audioCtx.resume().catch(() => {});
+        }
+        try {
+          const myPresenceRef = ref(db, `rooms/${currentRoomKey}/peers/${myId}`);
+          await set(myPresenceRef, {
+            name: myDisplayName,
+            joinedAt: Date.now(),
+            lastSeen: Date.now()
+          });
+          onDisconnect(myPresenceRef).remove();
+          onDisconnect(ref(db, `rooms/${currentRoomKey}/signals/${myId}`)).remove();
+        } catch (e) {}
+
+        const ids = Array.from(peers.keys());
+        for (const id of ids) {
+          await restartPeerConnection(id);
+        }
+      } finally {
+        isReconnectingPeers = false;
       }
     }
 
@@ -1217,8 +1246,17 @@
       watchdogTimer = setInterval(async () => {
         if (!currentRoomKey) return;
         try {
-          await set(ref(db, `rooms/${currentRoomKey}/peers/${myId}/lastSeen`), Date.now());
+          const myPresenceRef = ref(db, `rooms/${currentRoomKey}/peers/${myId}`);
+          await set(myPresenceRef, {
+            name: myDisplayName,
+            lastSeen: Date.now()
+          });
+          onDisconnect(myPresenceRef).remove();
         } catch (e) {}
+
+        if (audioCtx && audioCtx.state === "suspended") {
+          audioCtx.resume().catch(() => {});
+        }
 
         const floorSnap = activeSpeaker;
         if (floorSnap && floorSnap.id && floorSnap.id !== myId && (Date.now() - (floorSnap.ts || 0) > 10000)) {
@@ -1226,10 +1264,17 @@
           updateFloorAndPttUI();
         }
 
+        const now = Date.now();
         for (const [peerId, session] of peers.entries()) {
           const st = session.pc ? session.pc.connectionState : "new";
           if (st === "failed" || st === "closed") {
             restartPeerConnection(peerId);
+          } else if (st === "disconnected" && session.disconnectedSince && (now - session.disconnectedSince > 3000)) {
+            restartPeerConnection(peerId);
+          } else if (st !== "connected" && session.createdAt && (now - session.createdAt > 12000)) {
+            restartPeerConnection(peerId);
+          } else if (session.audioEl && session.audioEl.srcObject && session.audioEl.paused) {
+            session.audioEl.play().catch(() => {});
           }
         }
       }, 4000);
@@ -1353,7 +1398,7 @@
           if (isTalking) {
             stopTalking(false);
           }
-        }, 20000);
+        }, 25000);
 
         updateFloorAndPttUI();
         renderPeersList();
@@ -1379,7 +1424,6 @@
       const wasTalking = isTalking || isAcquiringFloor;
       isTalking = false;
       isAcquiringFloor = false;
-      pttPointerId = null;
 
       if (transmitGainNode && audioCtx) {
         transmitGainNode.gain.setTargetAtTime(0.0, audioCtx.currentTime, 0.01);
@@ -1484,7 +1528,10 @@
       addLog(speakerMuted ? "Speaker di-mute." : "Speaker aktif kembali.");
     });
 
-    reconnectBtn.addEventListener("click", reconnectAllPeers);
+    reconnectBtn.addEventListener("click", () => {
+      addLog("Menyambungkan ulang semua jalur audio...");
+      reconnectAllPeers();
+    });
 
     bellBtn.addEventListener("click", async () => {
       if (!currentRoomKey) return;
@@ -1501,46 +1548,28 @@
       }
     });
 
-    pttBtn.addEventListener("pointerdown", (e) => {
+    pttBtn.addEventListener("click", (e) => {
       e.preventDefault();
-      if (pttPointerId !== null) return;
-      pttPointerId = e.pointerId;
-      try { pttBtn.setPointerCapture(e.pointerId); } catch (err) {}
-      startTalking();
+      if (!currentRoomKey || standbyOnlyMode) return;
+      if (isTalking || isAcquiringFloor) {
+        stopTalking(false);
+      } else {
+        startTalking();
+      }
     });
 
-    const endPressHandler = (e) => {
-      if (e) {
-        try { e.preventDefault(); } catch (err) {}
-        if (pttPointerId !== null && e.pointerId !== undefined && e.pointerId !== pttPointerId) {
-          return;
-        }
-      }
-      pttPointerId = null;
-      stopTalking(false);
-    };
-
-    pttBtn.addEventListener("pointerup", endPressHandler);
-    pttBtn.addEventListener("pointercancel", endPressHandler);
-    pttBtn.addEventListener("lostpointercapture", () => {
-      pttPointerId = null;
-      stopTalking(false);
-    });
-    window.addEventListener("pointerup", () => {
-      if (pttPointerId !== null || isTalking) {
-        pttPointerId = null;
-        stopTalking(false);
+    window.addEventListener("online", () => {
+      if (currentRoomKey) {
+        addLog("Jaringan pulih, menyambungkan ulang channel otomatis...");
+        reconnectAllPeers();
       }
     });
-    window.addEventListener("touchend", () => {
-      if (pttPointerId !== null || isTalking) {
-        pttPointerId = null;
-        stopTalking(false);
-      }
-    }, { passive: true });
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && currentRoomKey) {
+        if (audioCtx && audioCtx.state === "suspended") {
+          audioCtx.resume().catch(() => {});
+        }
         for (const session of peers.values()) {
           if (session.audioEl && session.audioEl.srcObject) {
             session.audioEl.play().catch(() => {});
