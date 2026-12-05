@@ -549,11 +549,12 @@
     let unsubFloor = null;
     let watchdogTimer = null;
     let floorHeartbeatTimer = null;
-    let rogerCloseTimer = null;
+    let pttSafetyTimer = null;
     let isTalking = false;
     let isAcquiringFloor = false;
     let activeSpeaker = null;
     let lastBellSeen = Date.now();
+    let pttPointerId = null;
 
     const peers = new Map();
     const knownPeerNames = new Map();
@@ -650,7 +651,7 @@
         pttBtn.classList.remove("busy");
         pttLine1.textContent = "SEDANG";
         pttLine2.textContent = "BICARA...";
-        pttSub.textContent = "Lepas untuk selesai (Roger)";
+        pttSub.textContent = "Lepas untuk langsung putus";
         speakerBanner.textContent = `Kamu (${myDisplayName}) sedang mengudara...`;
         speakerBanner.className = "speaker-banner self";
         setFloatingState("talking");
@@ -1296,6 +1297,7 @@
       if (!currentRoomKey || standbyOnlyMode || isTalking || isAcquiringFloor) return;
       if (activeSpeaker && activeSpeaker.id && activeSpeaker.id !== myId && (Date.now() - (activeSpeaker.ts || 0) < 10000)) {
         addLog(`Channel sedang dipakai oleh ${activeSpeaker.name || getPeerLabel(activeSpeaker.id)}.`);
+        setFloatingState("receiving");
         return;
       }
 
@@ -1317,6 +1319,8 @@
         });
 
         if (!txResult.committed) {
+          isTalking = false;
+          setFloatingState("idle");
           addLog("Gagal mengambil jalur bicara, channel sedang sibuk.");
           return;
         }
@@ -1328,6 +1332,9 @@
           transmitGainNode.gain.setTargetAtTime(1.0, audioCtx.currentTime, 0.015);
         }
 
+        if (floorHeartbeatTimer) {
+          clearInterval(floorHeartbeatTimer);
+        }
         floorHeartbeatTimer = setInterval(async () => {
           if (!currentRoomKey || !isTalking) return;
           try {
@@ -1339,9 +1346,20 @@
           } catch (e) {}
         }, 2500);
 
+        if (pttSafetyTimer) {
+          clearTimeout(pttSafetyTimer);
+        }
+        pttSafetyTimer = setTimeout(() => {
+          if (isTalking) {
+            stopTalking(false);
+          }
+        }, 20000);
+
         updateFloorAndPttUI();
         renderPeersList();
       } catch (err) {
+        isTalking = false;
+        setFloatingState("idle");
         addLog("Tidak bisa mengakses mikrofon untuk bicara.");
       } finally {
         isAcquiringFloor = false;
@@ -1349,18 +1367,25 @@
     }
 
     async function stopTalking(skipRoger = false) {
-      if (!isTalking && !isAcquiringFloor) return;
-      isTalking = false;
-
+      if (pttSafetyTimer) {
+        clearTimeout(pttSafetyTimer);
+        pttSafetyTimer = null;
+      }
       if (floorHeartbeatTimer) {
         clearInterval(floorHeartbeatTimer);
         floorHeartbeatTimer = null;
       }
 
+      const wasTalking = isTalking || isAcquiringFloor;
+      isTalking = false;
+      isAcquiringFloor = false;
+      pttPointerId = null;
+
       if (transmitGainNode && audioCtx) {
-        transmitGainNode.gain.setTargetAtTime(0.0, audioCtx.currentTime, 0.015);
+        transmitGainNode.gain.setTargetAtTime(0.0, audioCtx.currentTime, 0.01);
       }
       applyFilterMix();
+      setFloatingState("idle");
 
       if (currentRoomKey) {
         try {
@@ -1378,7 +1403,7 @@
         activeSpeaker = null;
       }
 
-      if (!skipRoger && currentRoomKey) {
+      if (wasTalking && !skipRoger && currentRoomKey) {
         playRogerBeep();
       }
 
@@ -1386,7 +1411,6 @@
       renderPeersList();
     }
 
-    // Ekspos fungsi bicara ke window agar tombol floating di Android bisa memanggil langsung
     window.startTalking = startTalking;
     window.stopTalking = () => stopTalking(false);
 
@@ -1479,16 +1503,41 @@
 
     pttBtn.addEventListener("pointerdown", (e) => {
       e.preventDefault();
+      if (pttPointerId !== null) return;
+      pttPointerId = e.pointerId;
       try { pttBtn.setPointerCapture(e.pointerId); } catch (err) {}
       startTalking();
     });
 
     const endPressHandler = (e) => {
-      if (e) e.preventDefault();
+      if (e) {
+        try { e.preventDefault(); } catch (err) {}
+        if (pttPointerId !== null && e.pointerId !== undefined && e.pointerId !== pttPointerId) {
+          return;
+        }
+      }
+      pttPointerId = null;
       stopTalking(false);
     };
+
     pttBtn.addEventListener("pointerup", endPressHandler);
     pttBtn.addEventListener("pointercancel", endPressHandler);
+    pttBtn.addEventListener("lostpointercapture", () => {
+      pttPointerId = null;
+      stopTalking(false);
+    });
+    window.addEventListener("pointerup", () => {
+      if (pttPointerId !== null || isTalking) {
+        pttPointerId = null;
+        stopTalking(false);
+      }
+    });
+    window.addEventListener("touchend", () => {
+      if (pttPointerId !== null || isTalking) {
+        pttPointerId = null;
+        stopTalking(false);
+      }
+    }, { passive: true });
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && currentRoomKey) {
