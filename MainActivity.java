@@ -122,14 +122,14 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
-    protected void onResume() {
+    public void onResume() {
         super.onResume();
         isAppInForeground = true;
         sendServiceCommand(IntercomForegroundService.ACTION_HIDE_FLOATING, null);
     }
 
     @Override
-    protected void onPause() {
+    public void onPause() {
         super.onPause();
         isAppInForeground = false;
         if (isChannelJoined) {
@@ -185,7 +185,6 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public void updateFloatingState(String state) {
-            // state: "idle", "talking", "receiving"
             sendServiceCommand(IntercomForegroundService.ACTION_UPDATE_STATE, state);
         }
 
