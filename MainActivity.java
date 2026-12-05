@@ -139,6 +139,12 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        isChannelJoined = false;
+        try {
+            Intent stopIntent = new Intent(this, IntercomForegroundService.class);
+            stopIntent.setAction(IntercomForegroundService.ACTION_STOP);
+            startService(stopIntent);
+        } catch (Exception ignored) {}
         try {
             unregisterReceiver(pttBroadcastReceiver);
         } catch (Exception ignored) {}
