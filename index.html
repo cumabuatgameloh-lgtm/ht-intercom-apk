@@ -152,7 +152,7 @@
 
     .toggles {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(5, 1fr);
       gap: 6px;
       margin-top: 10px;
     }
@@ -162,7 +162,7 @@
       color: var(--muted);
       border: 1px solid var(--border);
       padding: 9px 4px;
-      font-size: 0.74rem;
+      font-size: 0.72rem;
       line-height: 1.2;
     }
 
@@ -411,6 +411,7 @@
         <button id="htFilterBtn" class="btn-toggle active" type="button">Efek HT: ON</button>
         <button id="standbyBtn" class="btn-toggle" type="button">Siaga: OFF</button>
         <button id="testAudioBtn" class="btn-toggle" type="button">Tes Bel</button>
+        <button id="reloadAppBtn" class="btn-toggle" type="button">Update</button>
       </div>
 
       <div class="vol-row">
@@ -506,6 +507,7 @@
     const htFilterBtn = document.getElementById("htFilterBtn");
     const standbyBtn = document.getElementById("standbyBtn");
     const testAudioBtn = document.getElementById("testAudioBtn");
+    const reloadAppBtn = document.getElementById("reloadAppBtn");
     const volLabel = document.getElementById("volLabel");
     const volSlider = document.getElementById("volSlider");
     const muteSpkBtn = document.getElementById("muteSpkBtn");
@@ -1514,72 +1516,5 @@
       addLog("Memainkan tes bunyi bel.");
     });
 
-    volSlider.addEventListener("input", () => {
-      speakerVolume = Number(volSlider.value) / 100;
-      if (speakerVolume > 0 && speakerMuted) {
-        speakerMuted = false;
-      }
-      applyOutputVolumeToPeers();
-    });
-
-    muteSpkBtn.addEventListener("click", () => {
-      speakerMuted = !speakerMuted;
-      applyOutputVolumeToPeers();
-      addLog(speakerMuted ? "Speaker di-mute." : "Speaker aktif kembali.");
-    });
-
-    reconnectBtn.addEventListener("click", () => {
-      addLog("Menyambungkan ulang semua jalur audio...");
-      reconnectAllPeers();
-    });
-
-    bellBtn.addEventListener("click", async () => {
-      if (!currentRoomKey) return;
-      playCallBell();
-      try {
-        await set(ref(db, `rooms/${currentRoomKey}/bell`), {
-          fromId: myId,
-          fromName: myDisplayName,
-          ts: Date.now()
-        });
-        addLog("Mengirim sinyal bel panggilan ke channel.");
-      } catch (e) {
-        addLog("Gagal mengirim bel panggilan.");
-      }
-    });
-
-    pttBtn.addEventListener("click", (e) => {
-      e.preventDefault();
-      if (!currentRoomKey || standbyOnlyMode) return;
-      if (isTalking || isAcquiringFloor) {
-        stopTalking(false);
-      } else {
-        startTalking();
-      }
-    });
-
-    window.addEventListener("online", () => {
-      if (currentRoomKey) {
-        addLog("Jaringan pulih, menyambungkan ulang channel otomatis...");
-        reconnectAllPeers();
-      }
-    });
-
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && currentRoomKey) {
-        if (audioCtx && audioCtx.state === "suspended") {
-          audioCtx.resume().catch(() => {});
-        }
-        for (const session of peers.values()) {
-          if (session.audioEl && session.audioEl.srcObject) {
-            session.audioEl.play().catch(() => {});
-          }
-        }
-        updateFloorAndPttUI();
-      }
-    });
-
-    updateFloorAndPttUI();
-  </script>
-</body>
-</html>
+    if (reloadAppBtn) {
+      reloadAppBtn.addEventListener("
