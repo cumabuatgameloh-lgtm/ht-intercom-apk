@@ -2,8 +2,6 @@
   "appId": "com.htinterkom.grup",
   "appName": "HT Interkom",
   "webDir": "www",
-  "server": {
-    "url": "https://cumabuatgameloh-lgtm.github.io/ht-interkom-web/",
     "androidScheme": "https",
     "cleartext": false
   },
