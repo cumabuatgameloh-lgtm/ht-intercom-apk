@@ -79,7 +79,7 @@ jobs:
               for folder in "${!MIPMAP_SIZES[@]}"; do
                 px="${MIPMAP_SIZES[$folder]}"
                 mkdir -p "android/app/src/main/res/$folder"
-                ffmpeg -y -i "$ICON_SRC" -vf "scale=${px}:${px}" "android/app/src/main/res/$folder/ic_launcher.png" >/dev/null 2>&1
+                ffmpeg -y -i "$ICON_SRC" -vf "scale=${px}:${px}" "android/app/src/main/res/$folder/ic_launcher.png" >/dev/null 2>&1 || cp "$ICON_SRC" "android/app/src/main/res/$folder/ic_launcher.png"
                 cp "android/app/src/main/res/$folder/ic_launcher.png" "android/app/src/main/res/$folder/ic_launcher_round.png"
                 cp "android/app/src/main/res/$folder/ic_launcher.png" "android/app/src/main/res/$folder/ic_launcher_foreground.png"
               done
@@ -88,6 +88,7 @@ jobs:
                 mkdir -p "android/app/src/main/res/$folder"
                 cp "$ICON_SRC" "android/app/src/main/res/$folder/ic_launcher.png"
                 cp "$ICON_SRC" "android/app/src/main/res/$folder/ic_launcher_round.png"
+                cp "$ICON_SRC" "android/app/src/main/res/$folder/ic_launcher_foreground.png"
               done
             fi
           fi
