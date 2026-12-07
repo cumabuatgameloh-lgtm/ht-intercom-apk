@@ -48,6 +48,41 @@ jobs:
           if [ -f "IntercomForegroundService.java" ]; then cp IntercomForegroundService.java android/app/src/main/java/com/htinterkom/grup/IntercomForegroundService.java; fi
           ./node_modules/.bin/cap copy android
 
+      - name: Apply Custom App Icon
+        run: |
+          set -e
+          ICON_SRC=""
+          if [ -f "icon.png" ]; then ICON_SRC="icon.png"; fi
+          if [ -z "$ICON_SRC" ] && [ -f "assets/icon.png" ]; then ICON_SRC="assets/icon.png"; fi
+
+          if [ -n "$ICON_SRC" ]; then
+            if command -v ffmpeg >/dev/null 2>&1; then
+              declare -A MIPMAP_SIZES=(
+                ["mipmap-mdpi"]=48
+                ["mipmap-hdpi"]=72
+                ["mipmap-xhdpi"]=96
+                ["mipmap-xxhdpi"]=144
+                ["mipmap-xxxhdpi"]=192
+              )
+              for folder in "${!MIPMAP_SIZES[@]}"; do
+                px="${MIPMAP_SIZES[$folder]}"
+                mkdir -p "android/app/src/main/res/$folder"
+                ffmpeg -y -i "$ICON_SRC" -vf "scale=${px}:${px}" "android/app/src/main/res/$folder/ic_launcher.png" >/dev/null 2>&1
+                cp "android/app/src/main/res/$folder/ic_launcher.png" "android/app/src/main/res/$folder/ic_launcher_round.png"
+                cp "android/app/src/main/res/$folder/ic_launcher.png" "android/app/src/main/res/$folder/ic_launcher_foreground.png"
+              done
+            else
+              for folder in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+                mkdir -p "android/app/src/main/res/$folder"
+                cp "$ICON_SRC" "android/app/src/main/res/$folder/ic_launcher.png"
+                cp "$ICON_SRC" "android/app/src/main/res/$folder/ic_launcher_round.png"
+              done
+            fi
+            echo "Custom icon applied from $ICON_SRC"
+          else
+            echo "No custom icon.png found, using default Capacitor icon"
+          fi
+
       - name: Build Debug APK
         run: |
           set -e
