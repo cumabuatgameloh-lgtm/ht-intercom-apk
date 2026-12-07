@@ -1,97 +1,31 @@
-name: Build Android APK
-
-on:
-  workflow_dispatch:
-  push:
-    branches: [ "main", "master" ]
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Setup Java 21
-        uses: actions/setup-java@v5
-        with:
-          distribution: "temurin"
-          java-version: "21"
-
-      - name: Accept SDK Licenses Non-Interactively
-        run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-
-      - name: Prepare Project & Capacitor
+- name: Prepare Project & Capacitor
         run: |
           set -e
           mkdir -p www
           if [ -f "index.html" ]; then cp index.html www/index.html; fi
+          if [ ! -f "package.json" ]; then
+            echo '{"name":"ht-intercom-grup","version":"1.0.0","private":true,"dependencies":{"@capacitor/core":"^6.0.0","@capacitor/android":"^6.0.0","@capacitor/cli":"^6.0.0"}}' > package.json
+          fi
           if [ ! -f "capacitor.config.json" ]; then
             echo '{"appId":"com.htinterkom.grup","appName":"HT Interkom","webDir":"www","server":{"androidScheme":"https"},"android":{"allowMixedContent":true}}' > capacitor.config.json
           fi
-          npm install --no-save --no-audit --no-fund @capacitor/core@^6.0.0 @capacitor/android@^6.0.0 @capacitor/cli@^6.0.0
-          ./node_modules/.bin/cap add android || true
+          npm install --no-save --no-audit --no-fund
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
           mkdir -p android/app/src/main/java/com/htinterkom/grup
           if [ -f "AndroidManifest.xml" ]; then cp AndroidManifest.xml android/app/src/main/AndroidManifest.xml; fi
           if [ -f "MainActivity.java" ]; then cp MainActivity.java android/app/src/main/java/com/htinterkom/grup/MainActivity.java; fi
           if [ -f "IntercomForegroundService.java" ]; then cp IntercomForegroundService.java android/app/src/main/java/com/htinterkom/grup/IntercomForegroundService.java; fi
-          ./node_modules/.bin/cap copy android
-
-      - name: Apply Custom App Icon
-        run: |
-          set -e
-          ICON_SRC=""
-          if [ -f "icon.png" ]; then ICON_SRC="icon.png"; fi
-          if [ -z "$ICON_SRC" ] && [ -f "assets/icon.png" ]; then ICON_SRC="assets/icon.png"; fi
-
-          if [ -n "$ICON_SRC" ]; then
-            if command -v ffmpeg >/dev/null 2>&1; then
-              declare -A MIPMAP_SIZES=(
-                ["mipmap-mdpi"]=48
-                ["mipmap-hdpi"]=72
-                ["mipmap-xhdpi"]=96
-                ["mipmap-xxhdpi"]=144
-                ["mipmap-xxxhdpi"]=192
-              )
-              for folder in "${!MIPMAP_SIZES[@]}"; do
-                px="${MIPMAP_SIZES[$folder]}"
-                mkdir -p "android/app/src/main/res/$folder"
-                ffmpeg -y -i "$ICON_SRC" -vf "scale=${px}:${px}" "android/app/src/main/res/$folder/ic_launcher.png" >/dev/null 2>&1
-                cp "android/app/src/main/res/$folder/ic_launcher.png" "android/app/src/main/res/$folder/ic_launcher_round.png"
-                cp "android/app/src/main/res/$folder/ic_launcher.png" "android/app/src/main/res/$folder/ic_launcher_foreground.png"
-              done
-            else
-              for folder in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
-                mkdir -p "android/app/src/main/res/$folder"
-                cp "$ICON_SRC" "android/app/src/main/res/$folder/ic_launcher.png"
-                cp "$ICON_SRC" "android/app/src/main/res/$folder/ic_launcher_round.png"
-              done
-            fi
-            echo "Custom icon applied from $ICON_SRC"
-          else
-            echo "No custom icon.png found, using default Capacitor icon"
-          fi
+          npx cap sync android
 
       - name: Build Debug APK
         run: |
           set -e
+          ls -la android
           cd android
+          if [ ! -f "gradlew" ] && command -v gradle >/dev/null 2>&1; then
+            gradle wrapper
+          fi
           chmod +x gradlew
           ./gradlew assembleDebug
-
-      - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: HT-Interkom-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
