@@ -37,9 +37,19 @@ jobs:
           set -e
           mkdir -p www
           if [ -f "index.html" ]; then cp index.html www/index.html; fi
-          if [ ! -f "capacitor.config.json" ]; then
-            echo '{"appId":"com.htinterkom.grup","appName":"HT Interkom","webDir":"www","server":{"androidScheme":"https"},"android":{"allowMixedContent":true}}' > capacitor.config.json
-          fi
+          cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.htinterkom.grup",
+            "appName": "HT Interkom",
+            "webDir": "www",
+            "server": {
+              "androidScheme": "https"
+            },
+            "android": {
+              "allowMixedContent": true
+            }
+          }
+          EOF
           npm install --no-save --no-audit --no-fund @capacitor/core@^6.0.0 @capacitor/android@^6.0.0 @capacitor/cli@^6.0.0
           if [ ! -d "android" ]; then
             ./node_modules/.bin/cap add android
