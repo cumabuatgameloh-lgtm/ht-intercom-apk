@@ -3,7 +3,9 @@
   "appName": "HT Interkom",
   "webDir": "www",
   "server": {
-    "androidScheme": "https"
+    "url": "https://cumabuatgameloh-lgtm.github.io/ht-interkom-web/",
+    "androidScheme": "https",
+    "cleartext": false
   },
   "android": {
     "allowMixedContent": true
