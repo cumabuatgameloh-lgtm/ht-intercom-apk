@@ -484,17 +484,14 @@
       iceServers: [
         { urls: "stun:stun.l.google.com:19302" },
         { urls: "stun:stun1.l.google.com:19302" },
-        { urls: "stun:stun2.l.google.com:19302" },
-        { urls: "stun:stun.relay.metered.ca:80" },
         {
-          urls: "turn:standard.relay.metered.ca:80",
-          username: "e8dd65b92f62d3e365b807c9",
-          credential: "3211612937252432"
-        },
-        {
-          urls: "turn:standard.relay.metered.ca:443?transport=tcp",
-          username: "e8dd65b92f62d3e365b807c9",
-          credential: "3211612937252432"
+          urls: [
+            "turn:GANTI_DOMAIN_TURN_KAMU:3478?transport=udp",
+            "turn:GANTI_DOMAIN_TURN_KAMU:3478?transport=tcp",
+            "turns:GANTI_DOMAIN_TURN_KAMU:443?transport=tcp"
+          ],
+          username: "GANTI_USERNAME_TURN",
+          credential: "GANTI_PASSWORD_TURN"
         }
       ],
       iceCandidatePoolSize: 8
