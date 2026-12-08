@@ -452,7 +452,7 @@
     </div>
   </div>
 
-  <div id="audioPool" style="display:none;"></div>
+  <div id="audioPool" style="position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden;"></div>
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -485,9 +485,17 @@
         { urls: "stun:stun.l.google.com:19302" },
         { urls: "stun:stun1.l.google.com:19302" },
         { urls: "stun:stun2.l.google.com:19302" },
-        { urls: "stun:stun3.l.google.com:19302" },
-        { urls: "stun:stun4.l.google.com:19302" },
-        { urls: "stun:openrelay.metered.ca:80" }
+        { urls: "stun:stun.relay.metered.ca:80" },
+        {
+          urls: "turn:standard.relay.metered.ca:80",
+          username: "e8dd65b92f62d3e365b807c9",
+          credential: "3211612937252432"
+        },
+        {
+          urls: "turn:standard.relay.metered.ca:443?transport=tcp",
+          username: "e8dd65b92f62d3e365b807c9",
+          credential: "3211612937252432"
+        }
       ],
       iceCandidatePoolSize: 8
     };
@@ -607,7 +615,13 @@
     function applyOutputVolumeToPeers() {
       const effectiveVol = speakerMuted ? 0 : speakerVolume;
       for (const session of peers.values()) {
-        if (session.audioEl) {
+        if (session.remoteGain) {
+          session.remoteGain.gain.value = effectiveVol;
+          if (session.audioEl) {
+            session.audioEl.muted = true;
+            session.audioEl.volume = 0;
+          }
+        } else if (session.audioEl) {
           session.audioEl.muted = speakerMuted;
           session.audioEl.volume = effectiveVol;
         }
@@ -683,6 +697,13 @@
       setFloatingState("idle");
     }
 
+    function isPeerConnected(session) {
+      if (!session || !session.pc) return false;
+      const cs = session.pc.connectionState;
+      const ics = session.pc.iceConnectionState;
+      return cs === "connected" || ics === "connected" || ics === "completed";
+    }
+
     function renderPeersList() {
       const speakerId = activeSpeaker && activeSpeaker.id ? activeSpeaker.id : null;
       const items = [];
@@ -695,13 +716,16 @@
         const label = getPeerLabel(peerId);
         let cls = "peer-pill";
         let stateText = "";
+        const connected = isPeerConnected(session);
+        const cs = session.pc ? session.pc.connectionState : "new";
+        const ics = session.pc ? session.pc.iceConnectionState : "new";
         if (speakerId === peerId) {
           cls += " talking-now";
           stateText = " • TX";
-        } else if (session.pc && session.pc.connectionState === "connected") {
+        } else if (connected) {
           cls += " live";
           stateText = " • OK";
-        } else if (session.pc && (session.pc.connectionState === "failed" || session.pc.connectionState === "disconnected")) {
+        } else if (cs === "failed" || cs === "disconnected" || ics === "failed") {
           cls += " failed";
           stateText = " • Putus";
         } else {
@@ -728,7 +752,7 @@
 
       let connectedCount = 0;
       for (const session of peers.values()) {
-        if (session.pc && session.pc.connectionState === "connected") connectedCount++;
+        if (isPeerConnected(session)) connectedCount++;
       }
 
       if (connectedCount === total) {
@@ -942,15 +966,27 @@
         } catch (e) {}
       }
 
-      pc.ontrack = (event) => {
-        if (event.streams && event.streams[0]) {
-          audioEl.srcObject = event.streams[0];
-        } else {
-          const inbound = new MediaStream([event.track]);
-          audioEl.srcObject = inbound;
-        }
-        applyOutputVolumeToPeers();
+      pc.ontrack = async (event) => {
+        const remoteStream = (event.streams && event.streams[0])
+          ? event.streams[0]
+          : new MediaStream([event.track]);
+        audioEl.srcObject = remoteStream;
         audioEl.play().catch(() => {});
+
+        try {
+          const ctx = await ensureAudioContext();
+          if (!session.remoteSource) {
+            const src = ctx.createMediaStreamSource(remoteStream);
+            const rGain = ctx.createGain();
+            rGain.gain.value = speakerMuted ? 0 : speakerVolume;
+            src.connect(rGain);
+            rGain.connect(ctx.destination);
+            session.remoteSource = src;
+            session.remoteGain = rGain;
+          }
+        } catch (e) {}
+
+        applyOutputVolumeToPeers();
         addLog(`Jalur audio aktif dengan ${getPeerLabel(peerId)}.`);
         renderPeersList();
       };
@@ -1123,6 +1159,8 @@
     function cleanupPeer(peerId) {
       const session = peers.get(peerId);
       if (!session) return;
+      try { if (session.remoteSource) session.remoteSource.disconnect(); } catch (e) {}
+      try { if (session.remoteGain) session.remoteGain.disconnect(); } catch (e) {}
       try { session.pc.close(); } catch (e) {}
       if (session.audioEl) {
         session.audioEl.srcObject = null;
@@ -1307,11 +1345,14 @@
         const now = Date.now();
         for (const [peerId, session] of peers.entries()) {
           const st = session.pc ? session.pc.connectionState : "new";
-          if (st === "failed" || st === "closed") {
+          const ics = session.pc ? session.pc.iceConnectionState : "new";
+          const connected = isPeerConnected(session);
+          if (st === "failed" || st === "closed" || ics === "failed") {
             restartPeerConnection(peerId);
-          } else if (st === "disconnected" && session.disconnectedSince && (now - session.disconnectedSince > 3000)) {
+          } else if ((st === "disconnected" || ics === "disconnected") && session.disconnectedSince && (now - session.disconnectedSince > 4000)) {
             restartPeerConnection(peerId);
-          } else if (st !== "connected" && session.createdAt && (now - session.createdAt > 12000)) {
+          } else if (!connected && session.createdAt && (now - session.createdAt > 18000)) {
+            addLog(`Menyambungkan ulang ICE ke ${getPeerLabel(peerId)} (${st}/${ics})...`);
             restartPeerConnection(peerId);
           } else if (session.audioEl && session.audioEl.srcObject && session.audioEl.paused) {
             session.audioEl.play().catch(() => {});
