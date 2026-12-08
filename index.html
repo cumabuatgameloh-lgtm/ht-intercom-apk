@@ -936,6 +936,10 @@
           pc.addTrack(track, processedStream);
           session.hasLocalTrack = true;
         });
+      } else {
+        try {
+          pc.addTransceiver("audio", { direction: "sendrecv" });
+        } catch (e) {}
       }
 
       pc.ontrack = (event) => {
@@ -963,12 +967,29 @@
         const state = pc.connectionState;
         if (state === "connected") {
           session.disconnectedSince = null;
+          addLog(`Terhubung penuh (P2P) dengan ${getPeerLabel(peerId)}.`);
+          if (session.audioEl && session.audioEl.srcObject) {
+            session.audioEl.play().catch(() => {});
+          }
         } else if (state === "disconnected") {
           if (!session.disconnectedSince) {
             session.disconnectedSince = Date.now();
           }
         } else if (state === "failed") {
           addLog(`Koneksi audio ke ${getPeerLabel(peerId)} terputus, menyambungkan ulang...`);
+          restartPeerConnection(peerId);
+        }
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        const iceState = pc.iceConnectionState;
+        if (iceState === "connected" || iceState === "completed") {
+          session.disconnectedSince = null;
+          if (session.audioEl && session.audioEl.srcObject) {
+            session.audioEl.play().catch(() => {});
+          }
+          renderPeersList();
+        } else if (iceState === "failed") {
           restartPeerConnection(peerId);
         }
       };
@@ -983,13 +1004,20 @@
 
     async function attachLocalStreamToAllPeers() {
       const stream = await ensureMicAndPipeline();
+      const audioTrack = stream.getAudioTracks()[0];
       for (const session of peers.values()) {
-        if (!session.hasLocalTrack) {
-          stream.getTracks().forEach((track) => {
-            session.pc.addTrack(track, stream);
-          });
-          session.hasLocalTrack = true;
-          await negotiateWithPeer(session);
+        if (!session.hasLocalTrack && audioTrack) {
+          const sender = session.pc.getSenders().find((s) => !s.track || s.track.kind === "audio");
+          if (sender && typeof sender.replaceTrack === "function") {
+            await sender.replaceTrack(audioTrack);
+            session.hasLocalTrack = true;
+          } else {
+            stream.getTracks().forEach((track) => {
+              session.pc.addTrack(track, stream);
+            });
+            session.hasLocalTrack = true;
+            await negotiateWithPeer(session);
+          }
         }
       }
     }
@@ -1050,7 +1078,13 @@
         await flushPendingCandidates(session);
 
         if (!session.hasLocalTrack && processedStream) {
-          processedStream.getTracks().forEach((track) => pc.addTrack(track, processedStream));
+          const audioTrack = processedStream.getAudioTracks()[0];
+          const sender = pc.getSenders().find((s) => !s.track || s.track.kind === "audio");
+          if (sender && audioTrack && typeof sender.replaceTrack === "function") {
+            await sender.replaceTrack(audioTrack);
+          } else {
+            processedStream.getTracks().forEach((track) => pc.addTrack(track, processedStream));
+          }
           session.hasLocalTrack = true;
         }
 
@@ -1157,7 +1191,11 @@
 
       await leaveChannel(true);
       currentRoomKey = roomKey;
+      currentRoomDisplay = rawRoom.toUpperCase();
       knownPeerNames.set(myId, myDisplayName);
+      try {
+        await remove(ref(db, `rooms/${currentRoomKey}/signals/${myId}`));
+      } catch (e) {}
 
       setStatus("Menghubungkan...", "warn");
       joinBtn.disabled = true;
@@ -1571,6 +1609,12 @@
 
     pttBtn.addEventListener("click", (e) => {
       e.preventDefault();
+      ensureAudioContext().catch(() => {});
+      for (const session of peers.values()) {
+        if (session.audioEl && session.audioEl.srcObject && session.audioEl.paused) {
+          session.audioEl.play().catch(() => {});
+        }
+      }
       if (!currentRoomKey || standbyOnlyMode) return;
       if (isTalking || isAcquiringFloor) {
         stopTalking(false);
