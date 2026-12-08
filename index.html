@@ -1517,4 +1517,90 @@
     });
 
     if (reloadAppBtn) {
-      reloadAppBtn.addEventListener("
+      reloadAppBtn.addEventListener("click", async () => {
+        reloadAppBtn.disabled = true;
+        reloadAppBtn.textContent = "Memuat...";
+        addLog("Memeriksa dan memuat ulang versi terbaru...");
+        try {
+          if (currentRoomKey) {
+            await leaveChannel(true);
+          }
+          if ("caches" in window) {
+            const keys = await caches.keys();
+            await Promise.all(keys.map((k) => caches.delete(k)));
+          }
+        } catch (e) {}
+        const baseUrl = location.href.split("?")[0];
+        location.replace(`${baseUrl}?v=${Date.now()}`);
+      });
+    }
+
+    volSlider.addEventListener("input", () => {
+      speakerVolume = Number(volSlider.value) / 100;
+      if (speakerVolume > 0 && speakerMuted) {
+        speakerMuted = false;
+      }
+      applyOutputVolumeToPeers();
+    });
+
+    muteSpkBtn.addEventListener("click", () => {
+      speakerMuted = !speakerMuted;
+      applyOutputVolumeToPeers();
+      addLog(speakerMuted ? "Speaker di-mute." : "Speaker aktif kembali.");
+    });
+
+    reconnectBtn.addEventListener("click", () => {
+      addLog("Menyambungkan ulang semua jalur audio...");
+      reconnectAllPeers();
+    });
+
+    bellBtn.addEventListener("click", async () => {
+      if (!currentRoomKey) return;
+      playCallBell();
+      try {
+        await set(ref(db, `rooms/${currentRoomKey}/bell`), {
+          fromId: myId,
+          fromName: myDisplayName,
+          ts: Date.now()
+        });
+        addLog("Mengirim sinyal bel panggilan ke channel.");
+      } catch (e) {
+        addLog("Gagal mengirim bel panggilan.");
+      }
+    });
+
+    pttBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      if (!currentRoomKey || standbyOnlyMode) return;
+      if (isTalking || isAcquiringFloor) {
+        stopTalking(false);
+      } else {
+        startTalking();
+      }
+    });
+
+    window.addEventListener("online", () => {
+      if (currentRoomKey) {
+        addLog("Jaringan pulih, menyambungkan ulang channel otomatis...");
+        reconnectAllPeers();
+      }
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && currentRoomKey) {
+        if (audioCtx && audioCtx.state === "suspended") {
+          audioCtx.resume().catch(() => {});
+        }
+        for (const session of peers.values()) {
+          if (session.audioEl && session.audioEl.srcObject) {
+            session.audioEl.play().catch(() => {});
+          }
+        }
+        updateFloorAndPttUI();
+      }
+    });
+
+    updateFloorAndPttUI();
+  </script>
+</body>
+</html>
