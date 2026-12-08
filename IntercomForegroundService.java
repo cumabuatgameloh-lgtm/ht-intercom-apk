@@ -25,6 +25,7 @@ import androidx.core.app.NotificationCompat;
 public class IntercomForegroundService extends Service {
     public static final String CHANNEL_ID = "ht_intercom_silent_channel";
     public static final int NOTIF_ID = 8821;
+    private static final long WAKE_LOCK_TIMEOUT_MS = 60L * 60L * 1000L;
 
     public static final String ACTION_START = "com.htinterkom.grup.ACTION_START";
     public static final String ACTION_STOP = "com.htinterkom.grup.ACTION_STOP";
@@ -50,6 +51,7 @@ public class IntercomForegroundService extends Service {
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         if (pm != null) {
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "HTInterkom::BackgroundWakeLock");
+            wakeLock.setReferenceCounted(false);
         }
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
     }
@@ -61,9 +63,7 @@ public class IntercomForegroundService extends Service {
         if (ACTION_STOP.equals(action)) {
             isLocalTalkingToggle = false;
             removeFloatingButton();
-            if (wakeLock != null && wakeLock.isHeld()) {
-                wakeLock.release();
-            }
+            releaseWakeLockSafely();
             stopForeground(true);
             stopSelf();
             return START_NOT_STICKY;
@@ -77,9 +77,7 @@ public class IntercomForegroundService extends Service {
         }
 
         startForeground(NOTIF_ID, buildMinimalNotification());
-        if (wakeLock != null && !wakeLock.isHeld()) {
-            wakeLock.acquire();
-        }
+        acquireWakeLockSafely();
 
         if (ACTION_SHOW_FLOATING.equals(action)) {
             showFloatingButton();
@@ -90,12 +88,30 @@ public class IntercomForegroundService extends Service {
             String state = intent.getStringExtra("state");
             if (state != null) {
                 currentState = state;
-                isLocalTalkingToggle = "talking".equals(state);
+                if (!"talking".equals(state)) {
+                    isLocalTalkingToggle = false;
+                }
                 updateButtonAppearance();
             }
         }
 
         return START_STICKY;
+    }
+
+    private void acquireWakeLockSafely() {
+        try {
+            if (wakeLock != null) {
+                wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void releaseWakeLockSafely() {
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) {
+                wakeLock.release();
+            }
+        } catch (Exception ignored) {}
     }
 
     private int getOverlayLayoutFlag() {
@@ -156,8 +172,10 @@ public class IntercomForegroundService extends Service {
                             moved = true;
                             floatParams.x = initialX + dx;
                             floatParams.y = initialY + dy;
-                            if (isFloatingVisible && windowManager != null) {
-                                windowManager.updateViewLayout(floatingButton, floatParams);
+                            if (isFloatingVisible && windowManager != null && floatingButton != null) {
+                                try {
+                                    windowManager.updateViewLayout(floatingButton, floatParams);
+                                } catch (Exception ignored) {}
                             }
                         }
                         return true;
@@ -280,9 +298,7 @@ public class IntercomForegroundService extends Service {
     public void onDestroy() {
         isLocalTalkingToggle = false;
         removeFloatingButton();
-        if (wakeLock != null && wakeLock.isHeld()) {
-            wakeLock.release();
-        }
+        releaseWakeLockSafely();
         super.onDestroy();
     }
 
